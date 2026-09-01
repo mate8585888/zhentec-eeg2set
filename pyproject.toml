@@ -3,7 +3,7 @@ requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "eeg2set"
+name = "zhentec-eeg2set"
 version = "0.2.0"
 description = "Convert ZhenTec EEG data (BDF / ZhenTecBCI CSV) to EEGLAB .set files"
 readme = "README.md"
@@ -42,6 +42,11 @@ test = ["pytest"]
 
 [project.scripts]
 eeg2set = "eeg2set.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/mate8585888/zhentec-eeg2set"
+Repository = "https://github.com/mate8585888/zhentec-eeg2set"
+Issues = "https://github.com/mate8585888/zhentec-eeg2set/issues"
 
 [tool.setuptools.packages.find]
 where = ["."]

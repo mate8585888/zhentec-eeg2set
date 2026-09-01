@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use eeg2set in research, please cite this software."
-title: "eeg2set"
+title: "ZhenTec EEG2SET"
 type: software
 version: 0.2.0
 authors:
@@ -17,3 +17,4 @@ keywords:
   - BDF
   - neuroscience
 license: MIT
+repository-code: "https://github.com/mate8585888/zhentec-eeg2set"

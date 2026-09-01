@@ -1,6 +1,6 @@
 <div align="center">
 
-# eeg2set
+# ZhenTec EEG2SET
 
 **ZhenTec EEG to EEGLAB SET, with explicit format boundaries.**
 
@@ -8,6 +8,7 @@
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MNE-Python](https://img.shields.io/badge/MNE--Python-1.12%20tested-7C3AED)](https://mne.tools/)
+[![Tests](https://github.com/mate8585888/zhentec-eeg2set/actions/workflows/tests.yml/badge.svg)](https://github.com/mate8585888/zhentec-eeg2set/actions/workflows/tests.yml)
 [![Status: Beta](https://img.shields.io/badge/status-beta-D97706)](#project-status)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2F855A)](LICENSE)
 
