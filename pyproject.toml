@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zhentec-eeg2set"
-version = "0.2.0"
+version = "0.2.0b1"
 description = "Convert ZhenTec EEG data (BDF / ZhenTecBCI CSV) to EEGLAB .set files"
 readme = "README.md"
 requires-python = ">=3.10"

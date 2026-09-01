@@ -40,10 +40,10 @@ flowchart LR
 
 ## 快速开始
 
-### 1. 在源码目录安装
+### 1. 安装 beta 预发布版
 
 ```bash
-python -m pip install .
+python -m pip install "https://github.com/mate8585888/zhentec-eeg2set/releases/download/v0.2.0-beta.1/zhentec_eeg2set-0.2.0b1-py3-none-any.whl"
 ```
 
 需要 Python 3.10 或更高版本。
