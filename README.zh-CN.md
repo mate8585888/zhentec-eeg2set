@@ -1,0 +1,176 @@
+<div align="center">
+
+# eeg2set
+
+**边界明确的臻泰 EEG → EEGLAB SET 格式转换工具**
+
+[English](README.md) · [简体中文](README.zh-CN.md)
+
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![MNE-Python](https://img.shields.io/badge/MNE--Python-1.12%20tested-7C3AED)](https://mne.tools/)
+[![Status: Beta](https://img.shields.io/badge/status-beta-D97706)](#项目状态)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2F855A)](LICENSE)
+
+一个把受支持的**臻泰 EEG BDF 和无表头 CSV 数据**转换为 **EEGLAB `.set`** 的小型命令行工具。
+
+</div>
+
+> [!IMPORTANT]
+> eeg2set 只负责科研数据格式转换，不执行滤波、重参考、伪迹剔除、通道插值、诊断或临床验证。将转换结果用于分析前，请先确认采集格式与采样率。
+
+## 为什么做 eeg2set？
+
+原始导出文件如果没有明确说明列含义、单位和事件通道，很容易被误读。eeg2set 有意把转换范围保持得较窄，并让关键行为可见：
+
+- 无需 MATLAB 即可转换 BDF 和受支持的 ZhenTecBCI CSV。
+- 识别已确认的臻泰 NT1 34 列结构，直接输出 30 个有名称的头皮 EEG 通道。
+- 对含义不明确的 34 列 CSV 直接报错，避免静默套用错误的 NT1 映射。
+- 可把设备饱和标记值 `375000` 处理为 `NaN`、零或保留原值。
+- 保留 BDF 注释，并从通用 CSV 的 trigger 列提取状态变化事件。
+- 支持递归处理文件夹，转换结果保存在源文件旁边。
+
+```mermaid
+flowchart LR
+    A[臻泰 BDF] --> C[eeg2set]
+    B[ZhenTecBCI CSV] --> C
+    C --> D[EEGLAB .set]
+    D --> E[你已记录的分析流程]
+```
+
+## 快速开始
+
+### 1. 在源码目录安装
+
+```bash
+python -m pip install .
+```
+
+需要 Python 3.10 或更高版本。
+
+### 2. 转换文件或文件夹
+
+```bash
+# 已确认的臻泰 NT1 CSV：启用严格 NT1 验证
+eeg2set convert "recording ZhenTecBCI Data2.csv" --nt1 on
+
+# BDF 文件
+eeg2set convert recording.bdf
+
+# 递归查找文件夹中的 BDF 和 ZhenTecBCI CSV
+eeg2set convert "D:\data\raw"
+```
+
+输出文件保存在源文件旁边，文件名为 `源文件名_convert.set`。
+
+### 3. 在 EEGLAB 中打开
+
+打开 EEGLAB，选择 **File → Load existing dataset**。转换结果不内置电极坐标；进行地形图或源分析前，请加载经过确认的电极位置文件。
+
+## 支持的输入
+
+| 输入 | 解释方式 | 输出行为 |
+|---|---|---|
+| `.bdf` / `.BDF` | 使用 MNE-Python 的 BDF 读取器 | 通道和注释导出到 SET |
+| 已确认的 NT1 CSV | 34 列，且第 34 列全部为零 | 第 1–30 列变成有名称的头皮 EEG，第 31–34 列丢弃 |
+| 通用 CSV | 除最后一列外均作为 EEG，最后一列作为 trigger | 使用 `EEG001 ...` 名称并增加 `STI 014` |
+
+文件夹扫描会查找 `*ZhenTecBCI Data1.csv` 和 `*ZhenTecBCI Data2.csv`。如果同一记录的 Data1/Data2 成对存在，只转换 Data2，不再重复转换 Data1；如果只有 Data1，则保留它，以兼容某些把 Data1 作为主数据的导出版本。
+
+只有在确认配套 Data1 是 Data2 的状态通道时，才使用 `--include-data1`。
+
+## 已确认的 NT1 布局
+
+本项目实现的是明确限定的 NT1 映射：
+
+| 列 | 已确认布局中的含义 | 转换方式 |
+|---|---|---|
+| 1–30 | 头皮 EEG | 保留，并命名为 `Fp1 ... O2` |
+| 31–32 | `HEOL`、`HEOR` | 丢弃 |
+| 33 | 已确认导出中的逐采样点计数器 | 丢弃 |
+| 34 | 预留的全零列 | 验证后丢弃 |
+
+最终通道顺序为：
+
+```text
+Fp1 Fp2 Fz F3 F4 F7 F8 FCz FC3 FC4 FT7 FT8 Cz C3 C4
+T3 T4 CPz CP3 CP4 TP7 TP8 Pz P3 P4 T5 T6 O1 Oz O2
+```
+
+### NT1 验证模式
+
+| 选项 | 行为 |
+|---|---|
+| `--nt1 auto` | 精确符合“34 列且末列全零”时采用 NT1 映射；含义不明确的 34 列文件直接拒绝；其他列数走通用 CSV 路径。 |
+| `--nt1 on` | 必须符合已确认的 NT1 结构，否则报错。已知 NT1 数据推荐使用。 |
+| `--nt1 off` | 关闭 NT1 映射。仅用于真正的通用 CSV，包括真实的“33 EEG + trigger”结构。 |
+
+## CSV 数值、单位与事件
+
+以下默认值必须与实际采集设置相符：
+
+```bash
+eeg2set convert data.csv \
+  --format zhentec-csv \
+  --sfreq 500 \
+  --scale 1e-6 \
+  --sentinel 375000 \
+  --sentinel-mode nan
+```
+
+- `--sfreq` 默认 `500` Hz。
+- `--scale` 默认 `1e-6`，把类似微伏单位的 CSV 数值换算为 MNE 使用的伏特。
+- `--sentinel-mode` 可选 `nan`、`zero` 或 `keep`。
+- 通用 CSV 模式下，每次 trigger 变成新的非零值都会产生 `trigger/5` 一类注释。
+- 已确认的 NT1 CSV 路径不会把计数器或预留列当成事件。
+
+对于 BDF，可以核对导出的注释是否完整保留到 SET：
+
+```bash
+eeg2set check-events recording.bdf
+```
+
+## 输出与覆盖规则
+
+- 默认输出后缀：`_convert`。
+- 输出位置：源文件旁边。
+- 已存在输出：默认覆盖；使用 `--no-overwrite` 可保护已有文件。
+- 文件夹批处理中，单个文件失败不会阻止后续文件，但只要有失败，命令最终会返回非零退出码。
+
+运行 `eeg2set convert --help` 可查看全部选项。
+
+## 可选的旧 SET 整理工具
+
+Python 转换器已经直接输出已确认的 30 通道 NT1 结果。MATLAB 工具只用于以前转换出的 34 通道 SET，或末尾为 `HEOL`、`HEOR`、`Trig` 的受支持旧版 33 通道 SET。
+
+它依赖 MATLAB 和 EEGLAB，并会**原位覆盖匹配的 `*_convert.set` 文件**。运行前请先备份。
+
+```bat
+eeg2set_zhentec_nt1_channels.bat "D:\data" "E:\path\to\eeglab"
+```
+
+也可以先设置 `EEGLAB_ROOT` 环境变量，再运行 BAT。
+
+## 项目状态
+
+eeg2set 目前是 Beta 版科研软件。自动化测试只使用合成数据，覆盖 NT1 识别、通道命名、饱和值处理、通用 CSV 事件、文件夹发现、命令行默认值和 CSV→SET 往返转换。真实采集导出可能因设备和软件版本而变化；转换成功不等于获得了科学或临床验证。
+
+## 开发与测试
+
+```bash
+python -m pip install -e ".[test]"
+python -m pytest -q
+```
+
+GitHub Actions 会在 Windows 的 Python 3.11 环境运行聚焦测试，同时检查源码包和 wheel 能否成功构建。
+
+提交代码前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。不要在 Issue 中上传可识别的受试者数据。
+
+## 引用
+
+引用元数据位于 [CITATION.cff](CITATION.cff)。仓库公开后，GitHub 可以自动生成 APA 或 BibTeX 引用。
+
+## 许可证与作者
+
+版权所有 © 2026 **Junming Wang** · [1435893987@qq.com](mailto:1435893987@qq.com)
+
+本项目采用 [MIT License](LICENSE) 开源。

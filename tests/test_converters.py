@@ -1,0 +1,199 @@
+"""Tests for ZhenTec CSV -> EEGLAB .set conversion."""
+
+import numpy as np
+import pytest
+
+from eeg2set.converters import (
+    CsvSetConfig,
+    _NT1_LABELS,
+    _annotations_from_stim,
+    _detect_nt1,
+    build_raw_from_csv,
+    convert_csv,
+    find_csv_files,
+)
+
+
+def _write_csv(tmp_path, data, name="data.csv"):
+    p = tmp_path / name
+    np.savetxt(p, data, delimiter=",", fmt="%.10g")
+    return p
+
+
+def _make_nt1_data(n=2000, seed=0):
+    """NT1 结构：34 列 = 32 数据通道 + 计数器列 + 全零列。"""
+    rng = np.random.default_rng(seed)
+    eeg = rng.normal(0, 1000, size=(n, 32))
+    counter = np.arange(1, n + 1, dtype=float).reshape(-1, 1)
+    zero = np.zeros((n, 1))
+    return np.hstack([eeg, counter, zero])
+
+
+def _make_generic_data(n=2000, seed=1, last_col=None):
+    """通用结构：若干 EEG 列 + 1 个 trigger 列。"""
+    rng = np.random.default_rng(seed)
+    eeg = rng.normal(0, 1000, size=(n, 8))
+    last = rng.integers(0, 2, size=(n, 1)) if last_col is None else last_col
+    return np.hstack([eeg, last])
+
+
+# ---------------------------------------------------------------- _detect_nt1
+
+
+def test_detect_nt1_recognizes_34col_zero_last():
+    assert _detect_nt1(_make_nt1_data()) is True
+
+
+def test_detect_nt1_rejects_nonzero_last():
+    data = _make_nt1_data()
+    data[-1, -1] = 1.0
+    assert _detect_nt1(data) is False
+
+
+def test_detect_nt1_rejects_wrong_cols():
+    assert _detect_nt1(_make_generic_data()) is False
+
+
+# ------------------------------------------------------------ build_raw_from_csv
+
+
+def test_build_raw_nt1_auto_outputs_30_channels(tmp_path):
+    p = _write_csv(tmp_path, _make_nt1_data())
+    raw = build_raw_from_csv(p)
+    assert raw.info["sfreq"] == 500.0
+    assert len(raw.ch_names) == 30
+    assert raw.ch_names == _NT1_LABELS
+    assert len(raw.annotations) == 0
+
+
+def test_build_raw_nt1_off_keeps_generic_naming(tmp_path):
+    p = _write_csv(tmp_path, _make_nt1_data())
+    raw = build_raw_from_csv(p, config=CsvSetConfig(zhentec_nt1="off"))
+    assert len(raw.ch_names) == 34  # 33 EEG + 1 stim
+    assert raw.ch_names[0] == "EEG001"
+    assert raw.ch_names[-1] == "STI 014"
+
+
+def test_build_raw_nt1_on_rejects_bad_structure(tmp_path):
+    p = _write_csv(tmp_path, _make_generic_data())
+    with pytest.raises(ValueError):
+        build_raw_from_csv(p, config=CsvSetConfig(zhentec_nt1="on"))
+
+
+def test_build_raw_nt1_auto_rejects_34col_nonzero_reserved_column(tmp_path):
+    data = _make_nt1_data()
+    data[-1, -1] = 1.0
+    p = _write_csv(tmp_path, data)
+
+    with pytest.raises(ValueError, match="--nt1 off"):
+        build_raw_from_csv(p)
+
+
+def test_build_raw_nt1_off_allows_generic_34col_csv(tmp_path):
+    data = _make_nt1_data()
+    data[-1, -1] = 1.0
+    p = _write_csv(tmp_path, data)
+
+    raw = build_raw_from_csv(p, config=CsvSetConfig(zhentec_nt1="off"))
+
+    assert len(raw.ch_names) == 34
+    assert raw.ch_names[-1] == "STI 014"
+
+
+def test_build_raw_invalid_nt1_value(tmp_path):
+    p = _write_csv(tmp_path, _make_nt1_data())
+    with pytest.raises(ValueError):
+        build_raw_from_csv(p, config=CsvSetConfig(zhentec_nt1="bogus"))
+
+
+def test_build_raw_scale_applied(tmp_path):
+    p = _write_csv(tmp_path, _make_nt1_data())
+    raw = build_raw_from_csv(p)
+    first_sample = raw.get_data()[0, 0]
+    np.testing.assert_allclose(first_sample, _make_nt1_data()[0, 0] * 1e-6)
+
+
+# ------------------------------------------------------------------- sentinel
+
+
+def test_sentinel_replaced_with_nan(tmp_path):
+    data = _make_nt1_data()
+    data[10, 0] = 375000.0
+    p = _write_csv(tmp_path, data)
+    raw = build_raw_from_csv(p)
+    assert np.isnan(raw.get_data()[0, 10])
+    assert np.isfinite(raw.get_data()[0, 11])
+
+
+def test_sentinel_mode_zero(tmp_path):
+    data = _make_nt1_data()
+    data[10, 0] = 375000.0
+    p = _write_csv(tmp_path, data)
+    raw = build_raw_from_csv(p, config=CsvSetConfig(sentinel_mode="zero"))
+    assert raw.get_data()[0, 10] == 0.0
+
+
+def test_sentinel_mode_keep_keeps_value(tmp_path):
+    data = _make_nt1_data()
+    data[10, 0] = 375000.0
+    p = _write_csv(tmp_path, data)
+    raw = build_raw_from_csv(p, config=CsvSetConfig(sentinel_mode="keep"))
+    assert raw.get_data()[0, 10] == 375000.0 * 1e-6
+
+
+# --------------------------------------------------------------------- events
+
+
+def test_annotations_from_stim():
+    stim = np.array([0, 0, 5, 5, 5, 0, 3, 3, 0])
+    ann = _annotations_from_stim(stim, sfreq=500.0)
+    assert list(ann.description) == ["trigger/5", "trigger/3"]
+    np.testing.assert_allclose(ann.onset, [2 / 500, 6 / 500])
+
+
+def test_generic_csv_generates_events(tmp_path):
+    stim = np.zeros(1000)
+    stim[100] = 2
+    stim[500] = 4
+    data = _make_generic_data(n=1000, last_col=stim.reshape(-1, 1))
+    p = _write_csv(tmp_path, data)
+    raw = build_raw_from_csv(p, config=CsvSetConfig(zhentec_nt1="off"))
+    assert list(raw.annotations.description) == ["trigger/2", "trigger/4"]
+
+
+# --------------------------------------------------------------- convert_csv
+
+
+def test_convert_csv_roundtrip(tmp_path):
+    import mne
+
+    p = _write_csv(tmp_path, _make_nt1_data(), name="rec ZhenTecBCI Data2.csv")
+    out = tmp_path / "out.set"
+    result = convert_csv(p, out_path=out)
+    assert result == out
+    assert out.exists()
+
+    raw = mne.io.read_raw_eeglab(str(out), preload=False)
+    assert raw.info["sfreq"] == 500.0
+    assert len(raw.ch_names) == 30
+    assert raw.ch_names[0] == "Fp1"
+    assert raw.ch_names[-1] == "O2"
+
+
+# --------------------------------------------------------------- CSV discovery
+
+
+def test_find_csv_files_prefers_data2_over_paired_data1(tmp_path):
+    data1 = tmp_path / "rec ZhenTecBCI Data1.csv"
+    data2 = tmp_path / "rec ZhenTecBCI Data2.csv"
+    data1.touch()
+    data2.touch()
+
+    assert find_csv_files(tmp_path) == [data2]
+
+
+def test_find_csv_files_keeps_unpaired_data1(tmp_path):
+    data1 = tmp_path / "rec ZhenTecBCI Data1.csv"
+    data1.touch()
+
+    assert find_csv_files(tmp_path) == [data1]

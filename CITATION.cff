@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use eeg2set in research, please cite this software."
+title: "eeg2set"
+type: software
+version: 0.2.0
+authors:
+  - family-names: "Wang"
+    given-names: "Junming"
+    email: "1435893987@qq.com"
+abstract: >-
+  A small command-line tool for converting supported ZhenTec EEG BDF and
+  headerless CSV recordings to EEGLAB SET files.
+keywords:
+  - EEG
+  - EEGLAB
+  - ZhenTec
+  - BDF
+  - neuroscience
+license: MIT

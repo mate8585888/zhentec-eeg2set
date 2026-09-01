@@ -1,0 +1,176 @@
+<div align="center">
+
+# eeg2set
+
+**ZhenTec EEG to EEGLAB SET, with explicit format boundaries.**
+
+[English](README.md) · [简体中文](README.zh-CN.md)
+
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![MNE-Python](https://img.shields.io/badge/MNE--Python-1.12%20tested-7C3AED)](https://mne.tools/)
+[![Status: Beta](https://img.shields.io/badge/status-beta-D97706)](#project-status)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2F855A)](LICENSE)
+
+A small command-line utility for converting supported **ZhenTec EEG BDF and headerless CSV recordings** to **EEGLAB `.set`** files.
+
+</div>
+
+> [!IMPORTANT]
+> eeg2set is a research data-conversion utility. It does not perform filtering, re-referencing, artifact rejection, channel interpolation, diagnosis, or clinical validation. Confirm the acquisition format and sampling rate before using converted data in an analysis.
+
+## Why eeg2set?
+
+Raw exports are easy to misinterpret when column roles, units, or event channels are implicit. eeg2set keeps the conversion deliberately narrow and visible:
+
+- Converts BDF and supported ZhenTecBCI CSV files without requiring MATLAB.
+- Recognizes the confirmed ZhenTec NT1 34-column layout and emits 30 named scalp EEG channels.
+- Refuses an ambiguous 34-column CSV instead of silently applying the wrong NT1 mapping.
+- Handles the device saturation sentinel (`375000`) as `NaN`, zero, or an unchanged value.
+- Preserves BDF annotations and extracts state changes from a generic CSV trigger column.
+- Recursively converts folders while keeping outputs next to their source files.
+
+```mermaid
+flowchart LR
+    A[ZhenTec BDF] --> C[eeg2set]
+    B[ZhenTecBCI CSV] --> C
+    C --> D[EEGLAB .set]
+    D --> E[Your documented analysis pipeline]
+```
+
+## Quick start
+
+### 1. Install from the source directory
+
+```bash
+python -m pip install .
+```
+
+Python 3.10 or newer is required.
+
+### 2. Convert a file or folder
+
+```bash
+# A confirmed ZhenTec NT1 CSV: use strict NT1 validation
+eeg2set convert "recording ZhenTecBCI Data2.csv" --nt1 on
+
+# A BDF file
+eeg2set convert recording.bdf
+
+# Recursively scan a folder for supported BDF and ZhenTecBCI CSV files
+eeg2set convert "D:\data\raw"
+```
+
+The output is written next to the source as `SOURCE_NAME_convert.set`.
+
+### 3. Load in EEGLAB
+
+Open EEGLAB and choose **File → Load existing dataset**. Channel positions are not embedded; load a verified electrode-location file before topographic or source-level analysis.
+
+## Supported inputs
+
+| Input | Interpretation | Output behavior |
+|---|---|---|
+| `.bdf` / `.BDF` | Read by MNE-Python's BDF reader | Channels and annotations are exported to SET |
+| Confirmed NT1 CSV | 34 columns; column 34 is entirely zero | Columns 1–30 become named scalp EEG; columns 31–34 are dropped |
+| Generic CSV | All columns except the last are EEG; the last is a trigger channel | Generic `EEG001 ...` names plus `STI 014` |
+
+Folder discovery looks for `*ZhenTecBCI Data1.csv` and `*ZhenTecBCI Data2.csv`. If a matching Data1/Data2 pair exists, Data2 is converted and Data1 is not converted a second time. An unpaired Data1 file is retained for compatibility with exports where Data1 is the primary recording.
+
+Use `--include-data1` only when the paired Data1 file is known to contain state channels associated with Data2.
+
+## Confirmed NT1 layout
+
+The NT1 mapping implemented here is intentionally specific:
+
+| Columns | Meaning in the confirmed layout | Conversion |
+|---|---|---|
+| 1–30 | Scalp EEG | Kept and named `Fp1 ... O2` |
+| 31–32 | `HEOL`, `HEOR` | Dropped |
+| 33 | Per-sample counter in the confirmed export | Dropped |
+| 34 | Reserved all-zero column | Validated, then dropped |
+
+The retained channel order is:
+
+```text
+Fp1 Fp2 Fz F3 F4 F7 F8 FCz FC3 FC4 FT7 FT8 Cz C3 C4
+T3 T4 CPz CP3 CP4 TP7 TP8 Pz P3 P4 T5 T6 O1 Oz O2
+```
+
+### NT1 validation modes
+
+| Option | Behavior |
+|---|---|
+| `--nt1 auto` | Exact 34-column/all-zero-last-column data uses NT1 mapping. An ambiguous 34-column file is rejected. Other column counts use the generic CSV path. |
+| `--nt1 on` | Requires the confirmed NT1 structure and fails otherwise. Recommended for known NT1 recordings. |
+| `--nt1 off` | Disables NT1 mapping. Use only for a genuinely generic CSV, including a real 33 EEG + trigger layout. |
+
+## CSV values, units, and events
+
+Defaults must match the acquisition that produced the file:
+
+```bash
+eeg2set convert data.csv \
+  --format zhentec-csv \
+  --sfreq 500 \
+  --scale 1e-6 \
+  --sentinel 375000 \
+  --sentinel-mode nan
+```
+
+- `--sfreq` defaults to `500` Hz.
+- `--scale` defaults to `1e-6`, converting microvolt-like CSV values to volts for MNE.
+- `--sentinel-mode` accepts `nan`, `zero`, or `keep`.
+- In generic CSV mode, each transition to a non-zero trigger value creates an annotation such as `trigger/5`.
+- The confirmed NT1 CSV path does not treat its counter/reserved columns as events.
+
+For BDF recordings, verify the exported annotations against the resulting SET:
+
+```bash
+eeg2set check-events recording.bdf
+```
+
+## Output and overwrite policy
+
+- Output suffix: `_convert` by default.
+- Output location: next to the source file.
+- Existing output: overwritten by default; use `--no-overwrite` to protect it.
+- One failed file does not stop the remaining files in a folder batch, but the command returns a non-zero exit code if any conversion fails.
+
+Run `eeg2set convert --help` for the complete option list.
+
+## Optional legacy SET cleanup
+
+The Python converter already produces the confirmed 30-channel NT1 result. The MATLAB helper is only for previously converted 34-channel files or supported legacy 33-channel SET files ending in `HEOL`, `HEOR`, `Trig`.
+
+It requires MATLAB and EEGLAB and **overwrites matching `*_convert.set` files in place**. Back up the files first.
+
+```bat
+eeg2set_zhentec_nt1_channels.bat "D:\data" "E:\path\to\eeglab"
+```
+
+Alternatively, set the `EEGLAB_ROOT` environment variable before running the BAT file.
+
+## Project status
+
+eeg2set is beta research software. Its automated tests use synthetic data and cover NT1 detection, channel naming, sentinel handling, generic CSV events, folder discovery, CLI defaults, and CSV-to-SET round trips. Real acquisition exports may vary by device and software version; a passing conversion does not establish scientific or clinical validity.
+
+## Development
+
+```bash
+python -m pip install -e ".[test]"
+python -m pytest -q
+```
+
+GitHub Actions runs the focused test suite on Python 3.11 for Windows and verifies that source and wheel distributions can be built.
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Never attach identifiable participant data to an issue.
+
+## Citation
+
+Citation metadata is provided in [CITATION.cff](CITATION.cff). GitHub can render it as APA or BibTeX after the repository is published.
+
+## License and author
+
+Copyright © 2026 **Junming Wang** · [1435893987@qq.com](mailto:1435893987@qq.com)
+
+Released under the [MIT License](LICENSE).
