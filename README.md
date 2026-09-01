@@ -2,7 +2,7 @@
 
 # ZhenTec EEG2SET
 
-**ZhenTec EEG to EEGLAB SET, with explicit format boundaries.**
+**ZhenTecBCI CSV to EEGLAB SET, with explicit format boundaries.**
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
@@ -12,7 +12,7 @@
 [![Status: Beta](https://img.shields.io/badge/status-beta-D97706)](#project-status)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2F855A)](LICENSE)
 
-A small command-line utility for converting supported **ZhenTec EEG BDF and headerless CSV recordings** to **EEGLAB `.set`** files.
+A small command-line utility focused on converting supported **ZhenTecBCI headerless CSV recordings** to **EEGLAB `.set`** files, with BDF conversion retained as an additional format option.
 
 </div>
 
@@ -23,17 +23,18 @@ A small command-line utility for converting supported **ZhenTec EEG BDF and head
 
 Raw exports are easy to misinterpret when column roles, units, or event channels are implicit. eeg2set keeps the conversion deliberately narrow and visible:
 
-- Converts BDF and supported ZhenTecBCI CSV files without requiring MATLAB.
+- Converts supported ZhenTecBCI CSV files without requiring MATLAB.
 - Recognizes the confirmed ZhenTec NT1 34-column layout and emits 30 named scalp EEG channels.
 - Refuses an ambiguous 34-column CSV instead of silently applying the wrong NT1 mapping.
 - Handles the device saturation sentinel (`375000`) as `NaN`, zero, or an unchanged value.
-- Preserves BDF annotations and extracts state changes from a generic CSV trigger column.
+- Extracts state changes from a generic CSV trigger column.
 - Recursively converts folders while keeping outputs next to their source files.
+- Additionally supports BDF conversion and annotation preservation, outside the primary workflow.
 
 ```mermaid
 flowchart LR
-    A[ZhenTec BDF] --> C[eeg2set]
-    B[ZhenTecBCI CSV] --> C
+    A[ZhenTecBCI CSV] --> C[eeg2set]
+    B[Additional format: BDF] -.-> C
     C --> D[EEGLAB .set]
     D --> E[Your documented analysis pipeline]
 ```
@@ -54,10 +55,7 @@ Python 3.10 or newer is required.
 # A confirmed ZhenTec NT1 CSV: use strict NT1 validation
 eeg2set convert "recording ZhenTecBCI Data2.csv" --nt1 on
 
-# A BDF file
-eeg2set convert recording.bdf
-
-# Recursively scan a folder for supported BDF and ZhenTecBCI CSV files
+# Recursively scan a folder for supported files
 eeg2set convert "D:\data\raw"
 ```
 
@@ -71,9 +69,9 @@ Open EEGLAB and choose **File → Load existing dataset**. Channel positions are
 
 | Input | Interpretation | Output behavior |
 |---|---|---|
-| `.bdf` / `.BDF` | Read by MNE-Python's BDF reader | Channels and annotations are exported to SET |
 | Confirmed NT1 CSV | 34 columns; column 34 is entirely zero | Columns 1–30 become named scalp EEG; columns 31–34 are dropped |
 | Generic CSV | All columns except the last are EEG; the last is a trigger channel | Generic `EEG001 ...` names plus `STI 014` |
+| `.bdf` / `.BDF` (additional) | Read by MNE-Python's BDF reader | Channels and annotations are exported to SET |
 
 Folder discovery looks for `*ZhenTecBCI Data1.csv` and `*ZhenTecBCI Data2.csv`. If a matching Data1/Data2 pair exists, Data2 is converted and Data1 is not converted a second time. An unpaired Data1 file is retained for compatibility with exports where Data1 is the primary recording.
 
@@ -124,7 +122,15 @@ eeg2set convert data.csv \
 - In generic CSV mode, each transition to a non-zero trigger value creates an annotation such as `trigger/5`.
 - The confirmed NT1 CSV path does not treat its counter/reserved columns as events.
 
-For BDF recordings, verify the exported annotations against the resulting SET:
+## Additional format: BDF
+
+BDF conversion is retained as an additional compatibility feature and is not part of the primary ZhenTecBCI CSV workflow:
+
+```bash
+eeg2set convert recording.bdf
+```
+
+Use the following command to verify the exported BDF annotations against the resulting SET:
 
 ```bash
 eeg2set check-events recording.bdf

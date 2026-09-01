@@ -8,8 +8,8 @@ authors:
     given-names: "Junming"
     email: "1435893987@qq.com"
 abstract: >-
-  A small command-line tool for converting supported ZhenTec EEG BDF and
-  headerless CSV recordings to EEGLAB SET files.
+  A small command-line tool focused on converting supported ZhenTecBCI
+  headerless CSV recordings to EEGLAB SET files, with optional BDF support.
 keywords:
   - EEG
   - EEGLAB

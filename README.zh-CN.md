@@ -2,7 +2,7 @@
 
 # ZhenTec EEG2SET
 
-**边界明确的臻泰 EEG → EEGLAB SET 格式转换工具**
+**臻泰 ZhenTecBCI CSV → EEGLAB SET，格式边界明确**
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
@@ -12,7 +12,7 @@
 [![Status: Beta](https://img.shields.io/badge/status-beta-D97706)](#项目状态)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2F855A)](LICENSE)
 
-一个把受支持的**臻泰 EEG BDF 和无表头 CSV 数据**转换为 **EEGLAB `.set`** 的小型命令行工具。
+一个面向臻泰设备导出数据的小型命令行工具，主要把受支持的 **ZhenTecBCI 无表头 CSV** 转换为 **EEGLAB `.set`**；同时保留 BDF 转换作为附加格式支持。
 
 </div>
 
@@ -23,17 +23,18 @@
 
 原始导出文件如果没有明确说明列含义、单位和事件通道，很容易被误读。eeg2set 有意把转换范围保持得较窄，并让关键行为可见：
 
-- 无需 MATLAB 即可转换 BDF 和受支持的 ZhenTecBCI CSV。
+- 无需 MATLAB 即可转换受支持的 ZhenTecBCI CSV。
 - 识别已确认的臻泰 NT1 34 列结构，直接输出 30 个有名称的头皮 EEG 通道。
 - 对含义不明确的 34 列 CSV 直接报错，避免静默套用错误的 NT1 映射。
 - 可把设备饱和标记值 `375000` 处理为 `NaN`、零或保留原值。
-- 保留 BDF 注释，并从通用 CSV 的 trigger 列提取状态变化事件。
+- 从通用 CSV 的 trigger 列提取状态变化事件。
 - 支持递归处理文件夹，转换结果保存在源文件旁边。
+- 附加支持 BDF 转换及注释保留，但它不是本项目的主要使用路径。
 
 ```mermaid
 flowchart LR
-    A[臻泰 BDF] --> C[eeg2set]
-    B[ZhenTecBCI CSV] --> C
+    A[ZhenTecBCI CSV] --> C[eeg2set]
+    B[附加格式：BDF] -.-> C
     C --> D[EEGLAB .set]
     D --> E[你已记录的分析流程]
 ```
@@ -54,10 +55,7 @@ python -m pip install "https://github.com/mate8585888/zhentec-eeg2set/releases/d
 # 已确认的臻泰 NT1 CSV：启用严格 NT1 验证
 eeg2set convert "recording ZhenTecBCI Data2.csv" --nt1 on
 
-# BDF 文件
-eeg2set convert recording.bdf
-
-# 递归查找文件夹中的 BDF 和 ZhenTecBCI CSV
+# 递归查找文件夹中的受支持文件
 eeg2set convert "D:\data\raw"
 ```
 
@@ -71,9 +69,9 @@ eeg2set convert "D:\data\raw"
 
 | 输入 | 解释方式 | 输出行为 |
 |---|---|---|
-| `.bdf` / `.BDF` | 使用 MNE-Python 的 BDF 读取器 | 通道和注释导出到 SET |
 | 已确认的 NT1 CSV | 34 列，且第 34 列全部为零 | 第 1–30 列变成有名称的头皮 EEG，第 31–34 列丢弃 |
 | 通用 CSV | 除最后一列外均作为 EEG，最后一列作为 trigger | 使用 `EEG001 ...` 名称并增加 `STI 014` |
+| `.bdf` / `.BDF`（附加） | 使用 MNE-Python 的 BDF 读取器 | 通道和注释导出到 SET |
 
 文件夹扫描会查找 `*ZhenTecBCI Data1.csv` 和 `*ZhenTecBCI Data2.csv`。如果同一记录的 Data1/Data2 成对存在，只转换 Data2，不再重复转换 Data1；如果只有 Data1，则保留它，以兼容某些把 Data1 作为主数据的导出版本。
 
@@ -124,7 +122,15 @@ eeg2set convert data.csv \
 - 通用 CSV 模式下，每次 trigger 变成新的非零值都会产生 `trigger/5` 一类注释。
 - 已确认的 NT1 CSV 路径不会把计数器或预留列当成事件。
 
-对于 BDF，可以核对导出的注释是否完整保留到 SET：
+## 附加格式：BDF
+
+BDF 转换作为附加兼容能力保留，不是 ZhenTecBCI CSV 主流程的一部分：
+
+```bash
+eeg2set convert recording.bdf
+```
+
+可以使用下面的命令核对 BDF 注释是否完整保留到 SET：
 
 ```bash
 eeg2set check-events recording.bdf
