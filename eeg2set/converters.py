@@ -48,44 +48,39 @@ class CsvSetConfig:
     sfreq: float = 500.0
     scale: float = 1e-6
     sentinel: float = 375000.0
-    sentinel_mode: str = "nan"  # nan | zero | keep
+    sentinel_mode: str = "keep"  # keep | nan | zero
     include_data1: bool = False
     zhentec_nt1: str = "auto"  # auto | on | off：自动识别并套用 30 通道 NT1 导联
 
 
-# Cap32 .ced and .locs use the original CSV order (28 Oz, 29 O1, 30 O2).
-_NT1_LABELS = [
-    "Fp1",
-    "Fp2",
-    "Fz",
-    "F3",
-    "F4",
-    "F7",
-    "F8",
-    "FCz",
-    "FC3",
-    "FC4",
-    "FT7",
-    "FT8",
-    "Cz",
-    "C3",
-    "C4",
-    "T3",
-    "T4",
-    "CPz",
-    "CP3",
-    "CP4",
-    "TP7",
-    "TP8",
-    "Pz",
-    "P3",
-    "P4",
-    "T5",
-    "T6",
-    "Oz",
-    "O1",
-    "O2",
-]
+# Cap32 .ced spherical angles in degrees, in CSV order (28 Oz, 29 O1, 30 O2).
+# Keep labels and angles together so the coordinate order cannot drift.
+_NT1_ANGLES = {
+    "Fp1": (18, -2), "Fp2": (-18, -2),
+    "Fz": (0, 44), "F3": (39, 30), "F4": (-39, 30),
+    "F7": (54, -2), "F8": (-54, -2),
+    "FCz": (0, 67), "FC3": (62, 40), "FC4": (-62, 40),
+    "FT7": (72, -2), "FT8": (-72, -2),
+    "Cz": (-90, 90), "C3": (90, 44), "C4": (-90, 44),
+    "T3": (90, -2), "T4": (-90, -2),
+    "CPz": (-180, 67), "CP3": (118, 40), "CP4": (-118, 40),
+    "TP7": (108, -2), "TP8": (-108, -2),
+    "Pz": (-180, 44), "P3": (141, 30), "P4": (-141, 30),
+    "T5": (126, -2), "T6": (-126, -2),
+    "Oz": (-180, -2), "O1": (162, -2), "O2": (-162, -2),
+}
+
+
+def _nt1_montage(radius: float):
+    """Convert Cap32 angles to MNE head axes (right, anterior, superior)."""
+    theta, phi = np.deg2rad(list(_NT1_ANGLES.values())).T
+    x = np.cos(phi) * np.cos(theta)
+    y = np.cos(phi) * np.sin(theta)
+    z = np.sin(phi)
+    positions = radius * np.column_stack((-y, x, z))
+    return mne.channels.make_dig_montage(
+        ch_pos=dict(zip(_NT1_ANGLES, positions)), coord_frame="head"
+    )
 
 
 def _detect_nt1(data: np.ndarray) -> bool:
@@ -187,7 +182,7 @@ def build_raw_from_csv(
         eeg = eeg * config.scale
         eeg = eeg[:, :30]
         channel_arrays = [eeg.T]
-        ch_names = list(_NT1_LABELS)
+        ch_names = list(_NT1_ANGLES)
         ch_types = ["eeg"] * 30
         stim = np.array([])
     else:
@@ -215,6 +210,9 @@ def build_raw_from_csv(
     raw_data = np.vstack(channel_arrays)
     info = mne.create_info(ch_names=ch_names, sfreq=config.sfreq, ch_types=ch_types)
     raw = mne.io.RawArray(raw_data, info, verbose=False)
+    if nt1_on:
+        # MNE uses metres. Its EEGLAB reader interprets a unit sphere as 0.1 m.
+        raw.set_montage(_nt1_montage(radius=0.1))
     raw.set_annotations(_annotations_from_stim(stim, config.sfreq))
     return raw
 
@@ -242,6 +240,10 @@ def convert_csv(
         f" + {sum(t == 'misc' for t in raw.get_channel_types())} state/misc), "
         f"采样率: {raw.info['sfreq']:g} Hz, 时长: {raw.n_times / raw.info['sfreq']:.1f} s"
     )
+    if raw.ch_names[:30] == list(_NT1_ANGLES):
+        # The exporter converts axes but preserves scale. Write the Cap32 unit
+        # sphere on this private export object only, never in the returned Raw.
+        raw.set_montage(_nt1_montage(radius=1.0))
     raw.export(str(out_path), fmt="eeglab", overwrite=overwrite, verbose=False)
     return out_path
 

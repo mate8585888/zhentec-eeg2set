@@ -10,13 +10,31 @@ def test_default_arguments():
     assert args.nt1 == "auto"
     assert args.scale == 1e-6
     assert args.sentinel == 375000.0
-    assert args.sentinel_mode == "nan"
+    assert args.sentinel_mode == "keep"
 
 
 def test_nt1_flag_values():
     for value in ("auto", "on", "off"):
         args = cli.build_parser().parse_args(["convert", "--nt1", value])
         assert args.nt1 == value
+
+
+def test_cli_default_keeps_csv_sentinel_and_allows_explicit_replacement(tmp_path):
+    import numpy as np
+    from scipy.io import loadmat
+
+    path = tmp_path / "recording.csv"
+    csv = np.zeros((10, 34))
+    csv[:, 17] = 375000
+    np.savetxt(path, csv, delimiter=",")
+    for flag, expected in [([], 375000), (["--sentinel-mode", "nan"], np.nan),
+                           (["--sentinel-mode", "zero"], 0)]:
+        args = cli.build_parser().parse_args(["convert", str(path), *flag])
+        assert cli.cmd_convert(args) == 0
+        eeg = loadmat(tmp_path / "recording_convert.set", simplify_cells=True)
+        np.testing.assert_array_equal(eeg["data"][17], np.full(10, expected))
+        assert eeg["chanlocs"][17]["labels"] == "CPz"
+        assert eeg["chanlocs"][17]["X"] < 0
 
 
 def test_detect_format_recognizes_plain_csv_extension():

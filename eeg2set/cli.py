@@ -109,7 +109,7 @@ def add_convert_opts(p: argparse.ArgumentParser) -> None:
         "--nt1",
         choices=["auto", "on", "off"],
         default="auto",
-        help="臻泰 NT1 导联：auto 自动识别 34 列结构并输出 30 通道（Fp1~O2）；on 强制；off 关闭（默认 auto）",
+        help="臻泰 NT1 导联：auto 自动识别并输出带 Cap32 模板坐标的 30 导 EEG，on 强制，off 关闭（默认 auto）",
     )
     p.add_argument(
         "--scale", type=float, default=1e-6, help="CSV EEG 数值缩放系数，默认 1e-6"
@@ -120,8 +120,8 @@ def add_convert_opts(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--sentinel-mode",
         choices=["nan", "zero", "keep"],
-        default="nan",
-        help="CSV 遇到 sentinel 时如何处理，默认 nan",
+        default=CsvSetConfig.sentinel_mode,
+        help="CSV 默认 keep 保留原值，nan 替换为 NaN，zero 替换为零",
     )
     p.add_argument(
         "--include-data1",

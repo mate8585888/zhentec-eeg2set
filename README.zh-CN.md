@@ -24,9 +24,9 @@
 原始导出文件如果没有明确说明列含义、单位和事件通道，很容易被误读。eeg2set 有意把转换范围保持得较窄，并让关键行为可见：
 
 - 无需 MATLAB 即可转换受支持的 ZhenTecBCI CSV。
-- 识别已确认的臻泰 NT1 34 列结构，直接输出 30 个有名称的头皮 EEG 通道。
+- 识别已确认的臻泰 NT1 34 列结构，输出带名称和 Cap32 模板坐标的 30 导头皮 EEG。
 - 对含义不明确的 34 列 CSV 直接报错，避免静默套用错误的 NT1 映射。
-- 可把设备饱和标记值 `375000` 处理为 `NaN`、零或保留原值。
+- CSV 默认保留 `375000` 原值，也可显式选择替换为 `NaN` 或零。
 - 从通用 CSV 的 trigger 列提取状态变化事件。
 - 支持递归处理文件夹，转换结果保存在源文件旁边。
 - 附加支持 BDF 转换及注释保留，但它不是本项目的主要使用路径。
@@ -41,12 +41,12 @@ flowchart LR
 
 ## 快速开始
 
-### 1. 安装 0.2.1b1 版
+### 1. 安装 0.2.2b1 版
 
 使用 Python 3.10 或更高版本。解压安装包，在包含 wheel 文件的目录打开终端。
 
 ```bash
-python -m pip install --upgrade "./zhentec_eeg2set-0.2.1b1-py3-none-any.whl"
+python -m pip install --upgrade "./zhentec_eeg2set-0.2.2b1-py3-none-any.whl"
 ```
 
 如果拿到的是源码包，请在含 `pyproject.toml` 的目录运行 `python -m pip install .`。
@@ -65,7 +65,9 @@ eeg2set convert "D:\data\raw"
 
 ### 3. 在 EEGLAB 中打开
 
-打开 EEGLAB，选择 **File → Load existing dataset**。转换结果不内置电极坐标；进行地形图或源分析前，请加载经过确认的电极位置文件。
+打开 EEGLAB，选择 **File → Load existing dataset**。从 0.2.2b1 起，Python 转换的 NT1 文件内置 30 导 Cap32 模板位置。可在 **Edit → Channel locations** 中核对标签和坐标。通用 CSV、触发通道和 Data1 状态通道不套用此模板。
+
+模板采用 `ZhenTec-10-20-Cap32.ced` 前 30 个电极的球面角度。SET 的 XYZ 采用 EEGLAB 单位球，正方向依次为前、左、上。MNE 的 Raw 使用半径 0.1 米的等比例模板，正方向依次为右、前、上。模板不能替代个体实测位置。旧版 MATLAB 整理工具不补写这些坐标。
 
 ## 支持的输入
 
@@ -119,12 +121,12 @@ eeg2set convert data.csv \
   --sfreq 500 \
   --scale 1e-6 \
   --sentinel 375000 \
-  --sentinel-mode nan
+  --sentinel-mode keep
 ```
 
 - `--sfreq` 默认 `500` Hz。
 - `--scale` 默认 `1e-6`，把类似微伏单位的 CSV 数值换算为 MNE 使用的伏特。
-- `--sentinel-mode` 可选 `nan`、`zero` 或 `keep`。
+- 从 0.2.2b1 起，命令行和 Python 的 `CsvSetConfig` 对 CSV 默认使用 `keep`，保留原值。需要旧版行为时指定 `--sentinel-mode nan`，换成零时指定 `--sentinel-mode zero`。替换只匹配与 `--sentinel` 精确相等的数值。整导恒定仍需在分析前检查。
 - 通用 CSV 模式下，每次 trigger 变成新的非零值都会产生 `trigger/5` 一类注释。
 - 已确认的 NT1 CSV 路径不会把计数器或预留列当成事件。
 

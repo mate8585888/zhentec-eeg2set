@@ -67,6 +67,10 @@ def test_build_raw_nt1_auto_outputs_30_channels(tmp_path):
         "T3 T4 CPz CP3 CP4 TP7 TP8 Pz P3 P4 T5 T6 Oz O1 O2"
     ).split()
     assert len(raw.annotations) == 0
+    pos = raw.get_montage().get_positions()["ch_pos"]
+    assert list(pos) == raw.ch_names
+    assert pos["O1"][0] < 0 < pos["O2"][0]
+    np.testing.assert_allclose(pos["Cz"], [0, 0, 0.1], atol=1e-14)
 
 
 def test_build_raw_nt1_off_keeps_generic_naming(tmp_path):
@@ -75,6 +79,7 @@ def test_build_raw_nt1_off_keeps_generic_naming(tmp_path):
     assert len(raw.ch_names) == 34  # 33 EEG + 1 stim
     assert raw.ch_names[0] == "EEG001"
     assert raw.ch_names[-1] == "STI 014"
+    assert raw.get_montage() is None
 
 
 def test_build_raw_nt1_on_rejects_bad_structure(tmp_path):
@@ -123,7 +128,7 @@ def test_sentinel_replaced_with_nan(tmp_path):
     data = _make_nt1_data()
     data[10, 0] = 375000.0
     p = _write_csv(tmp_path, data)
-    raw = build_raw_from_csv(p)
+    raw = build_raw_from_csv(p, config=CsvSetConfig(sentinel_mode="nan"))
     assert np.isnan(raw.get_data()[0, 10])
     assert np.isfinite(raw.get_data()[0, 11])
 
@@ -168,6 +173,45 @@ def test_generic_csv_generates_events(tmp_path):
 
 
 @pytest.mark.parametrize("mode", ["auto", "on"])
+def test_nt1_set_cap32_locations_and_original_samples(tmp_path, mode):
+    from scipy.io import loadmat
+
+    data = _make_nt1_data(n=32)
+    data[:, 17] = 375000
+    data[0, 28] = -375000
+    p = _write_csv(tmp_path, data)
+    out = convert_csv(p, config=CsvSetConfig(zhentec_nt1=mode))
+    eeg = loadmat(out, simplify_cells=True)
+    expected = np.loadtxt(p, delimiter=",")[:, :30].T.astype("float32")
+    np.testing.assert_array_equal(eeg["data"], expected)
+    locs = eeg["chanlocs"]
+    xyz = np.array([[loc[k] for k in "XYZ"] for loc in locs])
+    np.testing.assert_allclose(np.linalg.norm(xyz, axis=1), 1, atol=1e-12)
+    np.testing.assert_allclose(xyz[12], [0, 0, 1], atol=1e-12)
+    assert xyz[0, 0] > 0 and xyz[0, 1] > 0
+    assert xyz[28, 1] > 0 > xyz[29, 1]
+    assert [loc["labels"] for loc in locs[-3:]] == ["Oz", "O1", "O2"]
+    np.testing.assert_allclose([loc["sph_theta"] for loc in locs[-3:]], [-180, 162, -162])
+    np.testing.assert_allclose([loc["theta"] for loc in locs[-3:]], [180, -162, 162])
+    np.testing.assert_allclose([loc["radius"] for loc in locs[-3:]], 92 / 180)
+    with pytest.raises(FileExistsError):
+        convert_csv(p, overwrite=False)
+
+
+def test_nt1_data1_states_have_no_cap_coordinates(tmp_path):
+    from scipy.io import loadmat
+
+    p = _write_csv(tmp_path, _make_nt1_data(n=12), "test Data2.csv")
+    _write_csv(tmp_path, np.ones((3, 2)), "test Data1.csv")
+    locs = loadmat(convert_csv(p, config=CsvSetConfig(include_data1=True)),
+                   simplify_cells=True)["chanlocs"]
+    assert locs[29]["labels"] == "O2" and locs[29]["Y"] < 0
+    assert [loc["labels"] for loc in locs[30:]] == ["STATE001", "STATE002"]
+    for loc in locs[30:]:
+        assert all(np.size(loc[k]) == 0 or np.isnan(loc[k]) for k in "XYZ")
+
+
+@pytest.mark.parametrize("mode", ["auto", "on"])
 def test_convert_csv_roundtrip(tmp_path, mode):
     import mne
 
@@ -183,6 +227,10 @@ def test_convert_csv_roundtrip(tmp_path, mode):
     assert len(raw.ch_names) == 30
     assert raw.ch_names[0] == "Fp1"
     assert raw.ch_names[27:30] == ["Oz", "O1", "O2"]
+    before = build_raw_from_csv(p).get_montage().get_positions()["ch_pos"]
+    after = raw.get_montage().get_positions()["ch_pos"]
+    np.testing.assert_allclose([after[ch] for ch in raw.ch_names],
+                               [before[ch] for ch in raw.ch_names], atol=1e-12)
     np.testing.assert_allclose(raw.get_data(), data[:, :30].T * 1e-6, rtol=1e-6, atol=1e-12)
 
 

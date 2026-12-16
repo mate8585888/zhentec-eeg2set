@@ -24,9 +24,9 @@ A small command-line utility focused on converting supported **ZhenTecBCI header
 Raw exports are easy to misinterpret when column roles, units, or event channels are implicit. eeg2set keeps the conversion deliberately narrow and visible:
 
 - Converts supported ZhenTecBCI CSV files without requiring MATLAB.
-- Recognizes the confirmed ZhenTec NT1 34-column layout and emits 30 named scalp EEG channels.
+- Recognizes the confirmed ZhenTec NT1 34-column layout and writes 30 named scalp EEG channels with Cap32 template coordinates.
 - Refuses an ambiguous 34-column CSV instead of silently applying the wrong NT1 mapping.
-- Handles the device saturation sentinel (`375000`) as `NaN`, zero, or an unchanged value.
+- Keeps CSV values of `375000` by default, with explicit options to replace them with `NaN` or zero.
 - Extracts state changes from a generic CSV trigger column.
 - Recursively converts folders while keeping outputs next to their source files.
 - Additionally supports BDF conversion and annotation preservation, outside the primary workflow.
@@ -41,12 +41,12 @@ flowchart LR
 
 ## Quick start
 
-### 1. Install version 0.2.1b1
+### 1. Install version 0.2.2b1
 
 Use Python 3.10 or newer. Open a terminal in the extracted folder containing the wheel.
 
 ```bash
-python -m pip install --upgrade "./zhentec_eeg2set-0.2.1b1-py3-none-any.whl"
+python -m pip install --upgrade "./zhentec_eeg2set-0.2.2b1-py3-none-any.whl"
 ```
 
 If you have the source distribution, run `python -m pip install .` in the folder containing `pyproject.toml` instead.
@@ -65,7 +65,9 @@ The output is written next to the source as `SOURCE_NAME_convert.set`.
 
 ### 3. Load in EEGLAB
 
-Open EEGLAB and choose **File → Load existing dataset**. Channel positions are not embedded; load a verified electrode-location file before topographic or source-level analysis.
+Open EEGLAB and choose **File → Load existing dataset**. Starting with 0.2.2b1, the Python NT1 converter includes 30 Cap32 template positions. Check labels and positions under **Edit → Channel locations**. Generic CSV, trigger and Data1 state channels receive no Cap32 positions.
+
+The template uses the spherical angles of the first 30 electrodes in `ZhenTec-10-20-Cap32.ced`. SET coordinates use the EEGLAB unit sphere with positive axes pointing forward, left and up. MNE Raw uses an equivalent 0.1 m template with positive axes pointing right, forward and up. These template positions cannot replace individual measurements. The legacy MATLAB cleanup utility does not add these coordinates.
 
 ## Supported inputs
 
@@ -119,12 +121,12 @@ eeg2set convert data.csv \
   --sfreq 500 \
   --scale 1e-6 \
   --sentinel 375000 \
-  --sentinel-mode nan
+  --sentinel-mode keep
 ```
 
 - `--sfreq` defaults to `500` Hz.
 - `--scale` defaults to `1e-6`, converting microvolt-like CSV values to volts for MNE.
-- `--sentinel-mode` accepts `nan`, `zero`, or `keep`.
+- As of 0.2.2b1, the CLI and Python `CsvSetConfig` both default to `keep` for CSV. Use `--sentinel-mode nan` to reproduce the previous behavior or `--sentinel-mode zero` to substitute zeros. Replacement matches the exact `--sentinel` value. Check constant channels before analysis.
 - In generic CSV mode, each transition to a non-zero trigger value creates an annotation such as `trigger/5`.
 - The confirmed NT1 CSV path does not treat its counter/reserved columns as events.
 
