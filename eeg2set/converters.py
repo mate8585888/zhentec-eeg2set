@@ -53,6 +53,7 @@ class CsvSetConfig:
     zhentec_nt1: str = "auto"  # auto | on | off：自动识别并套用 30 通道 NT1 导联
 
 
+# Cap32 .ced and .locs use the original CSV order (28 Oz, 29 O1, 30 O2).
 _NT1_LABELS = [
     "Fp1",
     "Fp2",
@@ -81,8 +82,8 @@ _NT1_LABELS = [
     "P4",
     "T5",
     "T6",
-    "O1",
     "Oz",
+    "O1",
     "O2",
 ]
 

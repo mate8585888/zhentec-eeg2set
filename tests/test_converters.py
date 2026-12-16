@@ -5,7 +5,6 @@ import pytest
 
 from eeg2set.converters import (
     CsvSetConfig,
-    _NT1_LABELS,
     _annotations_from_stim,
     _detect_nt1,
     build_raw_from_csv,
@@ -62,7 +61,11 @@ def test_build_raw_nt1_auto_outputs_30_channels(tmp_path):
     raw = build_raw_from_csv(p)
     assert raw.info["sfreq"] == 500.0
     assert len(raw.ch_names) == 30
-    assert raw.ch_names == _NT1_LABELS
+    # Manufacturer's Cap32 table, numbered from CSV column 1.
+    assert raw.ch_names == (
+        "Fp1 Fp2 Fz F3 F4 F7 F8 FCz FC3 FC4 FT7 FT8 Cz C3 C4 "
+        "T3 T4 CPz CP3 CP4 TP7 TP8 Pz P3 P4 T5 T6 Oz O1 O2"
+    ).split()
     assert len(raw.annotations) == 0
 
 
@@ -164,12 +167,14 @@ def test_generic_csv_generates_events(tmp_path):
 # --------------------------------------------------------------- convert_csv
 
 
-def test_convert_csv_roundtrip(tmp_path):
+@pytest.mark.parametrize("mode", ["auto", "on"])
+def test_convert_csv_roundtrip(tmp_path, mode):
     import mne
 
-    p = _write_csv(tmp_path, _make_nt1_data(), name="rec ZhenTecBCI Data2.csv")
+    data = _make_nt1_data()
+    p = _write_csv(tmp_path, data, name="rec ZhenTecBCI Data2.csv")
     out = tmp_path / "out.set"
-    result = convert_csv(p, out_path=out)
+    result = convert_csv(p, out_path=out, config=CsvSetConfig(zhentec_nt1=mode))
     assert result == out
     assert out.exists()
 
@@ -177,7 +182,8 @@ def test_convert_csv_roundtrip(tmp_path):
     assert raw.info["sfreq"] == 500.0
     assert len(raw.ch_names) == 30
     assert raw.ch_names[0] == "Fp1"
-    assert raw.ch_names[-1] == "O2"
+    assert raw.ch_names[27:30] == ["Oz", "O1", "O2"]
+    np.testing.assert_allclose(raw.get_data(), data[:, :30].T * 1e-6, rtol=1e-6, atol=1e-12)
 
 
 # --------------------------------------------------------------- CSV discovery

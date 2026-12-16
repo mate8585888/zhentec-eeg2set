@@ -41,13 +41,15 @@ flowchart LR
 
 ## 快速开始
 
-### 1. 安装 beta 预发布版
+### 1. 安装 0.2.1b1 版
+
+使用 Python 3.10 或更高版本。解压安装包，在包含 wheel 文件的目录打开终端。
 
 ```bash
-python -m pip install "https://github.com/mate8585888/zhentec-eeg2set/releases/download/v0.2.0-beta.1/zhentec_eeg2set-0.2.0b1-py3-none-any.whl"
+python -m pip install --upgrade "./zhentec_eeg2set-0.2.1b1-py3-none-any.whl"
 ```
 
-需要 Python 3.10 或更高版本。
+如果拿到的是源码包，请在含 `pyproject.toml` 的目录运行 `python -m pip install .`。
 
 ### 2. 转换文件或文件夹
 
@@ -92,8 +94,12 @@ eeg2set convert "D:\data\raw"
 
 ```text
 Fp1 Fp2 Fz F3 F4 F7 F8 FCz FC3 FC4 FT7 FT8 Cz C3 C4
-T3 T4 CPz CP3 CP4 TP7 TP8 Pz P3 P4 T5 T6 O1 Oz O2
+T3 T4 CPz CP3 CP4 TP7 TP8 Pz P3 P4 T5 T6 Oz O1 O2
 ```
+
+**0.2.1b1 版修正了 Cap32 枕区标签。** 厂家的两个 `csv2mat` 函数均保留 CSV 原始列序。`ZhenTec-10-20-Cap32.ced` 和 `.locs` 均规定**第 28 列为 Oz、第 29 列为 O1、第 30 列为 O2**。Python 转换器和 MATLAB 整理工具按此顺序命名，保留各行信号的原始顺序。请另行核对实际采集时的电极配置，仅凭末列全零无法确定电极顺序。
+
+**已转换的文件。** 0.2.0 和 0.2.0b1 的 NT1 映射曾将第 28、29 列标签写反。升级不会修改已有 SET。若确认历史记录使用这套 Cap32 顺序，建议从原始 CSV 重新转换，使用 `--suffix _cap32` 等新后缀保留旧文件，并复核依赖通道名称或电极位置的分析。MATLAB 整理工具不适用于已转换的 30 导 SET。
 
 ### NT1 验证模式
 

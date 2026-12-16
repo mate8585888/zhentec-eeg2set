@@ -41,13 +41,15 @@ flowchart LR
 
 ## Quick start
 
-### 1. Install the beta release
+### 1. Install version 0.2.1b1
+
+Use Python 3.10 or newer. Open a terminal in the extracted folder containing the wheel.
 
 ```bash
-python -m pip install "https://github.com/mate8585888/zhentec-eeg2set/releases/download/v0.2.0-beta.1/zhentec_eeg2set-0.2.0b1-py3-none-any.whl"
+python -m pip install --upgrade "./zhentec_eeg2set-0.2.1b1-py3-none-any.whl"
 ```
 
-Python 3.10 or newer is required.
+If you have the source distribution, run `python -m pip install .` in the folder containing `pyproject.toml` instead.
 
 ### 2. Convert a file or folder
 
@@ -92,8 +94,12 @@ The retained channel order is:
 
 ```text
 Fp1 Fp2 Fz F3 F4 F7 F8 FCz FC3 FC4 FT7 FT8 Cz C3 C4
-T3 T4 CPz CP3 CP4 TP7 TP8 Pz P3 P4 T5 T6 O1 Oz O2
+T3 T4 CPz CP3 CP4 TP7 TP8 Pz P3 P4 T5 T6 Oz O1 O2
 ```
+
+**Cap32 label correction in 0.2.1b1.** The manufacturer's `csv2mat` functions preserve column order. Both `ZhenTec-10-20-Cap32.ced` and `.locs` assign **28 → Oz, 29 → O1, 30 → O2** (one-based). The Python converter and MATLAB helper now use these labels without swapping signal rows. Check the recording's cap configuration separately. A zero last column alone cannot identify the electrode order.
+
+**Earlier exports.** The 0.2.0 and 0.2.0b1 NT1 mappings reversed the labels for columns 28 and 29. Upgrading leaves existing SET files unchanged. For affected recordings, reconvert the original CSV with a distinct suffix such as `--suffix _cap32` and review any analyses that used the old labels or electrode positions. The MATLAB helper does not repair 30-channel SET files.
 
 ### NT1 validation modes
 

@@ -10,7 +10,7 @@ classdef TestZhenTecNT1Channels < matlab.unittest.TestCase
                 'Cz', 'C3', 'C4', 'T3', 'T4', ...
                 'CPz', 'CP3', 'CP4', 'TP7', 'TP8', ...
                 'Pz', 'P3', 'P4', 'T5', 'T6', ...
-                'O1', 'Oz', 'O2'};
+                'Oz', 'O1', 'O2'};
 
             EEG = zhentec_nt1_apply_channels(EEG);
 
@@ -39,7 +39,7 @@ classdef TestZhenTecNT1Channels < matlab.unittest.TestCase
 
             testCase.verifyEqual(EEG.nbchan, 30);
             testCase.verifyEqual(EEG.data, expectedData);
-            testCase.verifyEqual(EEG.chanlocs(30).labels, 'O2');
+            testCase.verifyEqual({EEG.chanlocs(28:30).labels}, {'Oz', 'O1', 'O2'});
             testCase.verifyTrue(all(strcmp({EEG.chanlocs.type}, 'EEG')));
         end
 

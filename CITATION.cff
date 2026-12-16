@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use eeg2set in research, please cite this software."
 title: "ZhenTec EEG2SET"
 type: software
-version: 0.2.0-beta.1
+version: 0.2.1-beta.1
 authors:
   - family-names: "Wang"
     given-names: "Junming"

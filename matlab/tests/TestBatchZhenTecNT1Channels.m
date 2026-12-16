@@ -8,6 +8,7 @@ classdef TestBatchZhenTecNT1Channels < matlab.unittest.TestCase
 
             EEG = TestBatchZhenTecNT1Channels.makeDataset(34);
             EEG.data(34, :) = 0;
+            expectedData = EEG.data(1:30, :);
             EEG = pop_saveset( ...
                 EEG, ...
                 'filename', 'subject01_convert.set', ...
@@ -25,7 +26,8 @@ classdef TestBatchZhenTecNT1Channels < matlab.unittest.TestCase
                 'filepath', nestedFolder);
             testCase.verifyEqual(processed.nbchan, 30);
             testCase.verifyEqual(processed.chanlocs(1).labels, 'Fp1');
-            testCase.verifyEqual(processed.chanlocs(30).labels, 'O2');
+            testCase.verifyEqual({processed.chanlocs(28:30).labels}, {'Oz', 'O1', 'O2'});
+            testCase.verifyEqual(processed.data, expectedData);
         end
 
         function reportsInvalidFileAndProcessesRemainingFiles(testCase)
