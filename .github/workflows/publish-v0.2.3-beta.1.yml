@@ -1,0 +1,138 @@
+name: Publish ZhenTec EEG2SET v0.2.3-beta.1
+on:
+  push:
+    branches: [release-v0.2.3-beta.1]
+
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'mate8585888/zhentec-eeg2set'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TARGET: 6a2d21394cb93757d211cbbb5817d71931582478
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 6a2d21394cb93757d211cbbb5817d71931582478
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build packages from the fixed release commit
+        run: |
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          python -m pip install build pytest
+          python -m build
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+
+          out = Path("dist")
+          archive = "ZhenTec_EEG2SET_v0.2.3_beta1"
+          wheel = out / "zhentec_eeg2set-0.2.3b1-py3-none-any.whl"
+          guide = """ZhenTec EEG2SET v0.2.3-beta.1
+
+          安装和使用 / Install and run
+          需要 Python 3.10 或更高版本。解压整个文件夹，在该文件夹内打开终端。
+          首次安装需要联网获取依赖。此安装包不含 Python、MATLAB 或 EEGLAB。
+          Extract the ZIP and open a terminal inside this folder. Use Python 3.10+
+          and an internet connection to install dependencies.
+
+          python -m pip install --upgrade "./zhentec_eeg2set-0.2.3b1-py3-none-any.whl"
+          python -m eeg2set convert --help
+
+          默认输出 30 导头皮 EEG。请将示例文件名替换为你的实际 NT1 CSV 路径。
+          Replace the sample filename with your confirmed NT1 CSV path.
+          Default output (30 scalp EEG channels):
+
+          python -m eeg2set convert "recording.csv" --nt1 on --no-overwrite
+
+          保留眼电，另存为 _eog.set / Keep HEOL and HEOR in a separate file:
+
+          python -m eeg2set convert "recording.csv" --nt1 on --keep-eog --suffix _eog --no-overwrite
+
+          打开 SET 后检查通道标签、采样率及单位。不要再对新输出运行旧版 MATLAB 清理脚本。
+          Check channel labels, sampling rate and units. Skip legacy MATLAB cleanup.
+          See README.zh-CN.md and README.md for format requirements and batch options.
+          """
+          with ZipFile(out / (archive + ".zip"), "w", ZIP_DEFLATED) as z:
+              z.writestr(archive + "/INSTALL.txt", guide.replace("\n", "\r\n").encode("utf-8-sig"))
+              for p in (wheel, Path("README.md"), Path("README.zh-CN.md"), Path("LICENSE"),
+                        Path("CITATION.cff"), Path("eeg2set_convert.bat")):
+                  z.write(p, archive + "/" + p.name)
+          with ZipFile(out / (archive + ".zip")) as z:
+              assert z.testzip() is None
+              assert z.read(archive + "/" + wheel.name) == wheel.read_bytes()
+
+          PY
+      - name: Test the installed wheel and both conversion modes
+        run: |
+          python -m pip install dist/zhentec_eeg2set-0.2.3b1-py3-none-any.whl
+          python -m pytest -q
+          cd "$RUNNER_TEMP"
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          import sys
+          import eeg2set
+          import mne
+          import numpy as np
+          from scipy.io import loadmat
+
+          assert eeg2set.__version__ == '0.2.3b1'
+          t = np.arange(128)
+          data = np.zeros((len(t),34))
+          data[:,0] = t
+          data[:,30] = 11 + t
+          data[:,31] = -23 - 2*t
+          data[:,32] = t + 1
+          np.savetxt('nt1.csv',data,delimiter=',')
+          for flag, n in [([], 30), (['--keep-eog'],32)]:
+              name=f'_n{n}'
+              subprocess.run([sys.executable,'-m','eeg2set','convert','nt1.csv','--nt1','on','--suffix',name,'--no-overwrite',*flag],check=True)
+              path = Path('nt1'+name+'.set')
+              mat = loadmat(path,simplify_cells=True)
+              np.testing.assert_array_equal(mat['data'],data[:,:n].T)
+              raw = mne.io.read_raw_eeglab(path,preload=True)
+              assert raw.get_channel_types() == ['eeg']*30 + ['eog']*(n-30)
+              if flag:
+                  assert raw.ch_names[30:] == ['HEOL','HEOR']
+              np.testing.assert_allclose(raw.get_data(), data[:,:n].T*1e-6)
+          print('Installed wheel OK: 30 channels by default, 32 with --keep-eog')
+
+          PY
+      - name: Publish the prerelease with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          ### 可选保留 NT1 水平眼电
+
+          感谢 @neowalter 在 [Issue #1](https://github.com/mate8585888/zhentec-eeg2set/issues/1) 中提出建议！
+
+          - 默认仍输出 30 导头皮 EEG，原有命令无需更改。
+          - 对通过 NT1 校验的 CSV，添加 `--keep-eog` 即可将第 31、32 列 HEOL、HEOR 分别写为 EOG，适合需要检查眼动的 ERP 和 P300 研究。第 33、34 列仍丢弃。
+          - 仅头皮 EEG 使用 Cap32 模板坐标。配套 Data1 状态通道排在眼电之后。请勿再对新文件运行旧版 MATLAB 清理脚本。
+
+          ### 安装与使用 / Install and run
+
+          下载 [ZIP 安装包](https://github.com/mate8585888/zhentec-eeg2set/releases/download/v0.2.3-beta.1/ZhenTec_EEG2SET_v0.2.3_beta1.zip)，解压后阅读 `INSTALL.txt`。使用 Python 3.10 或更新版本也可以直接安装 wheel。示例使用独立后缀并保护已有输出。
+
+          ```bash
+          python -m pip install --upgrade "https://github.com/mate8585888/zhentec-eeg2set/releases/download/v0.2.3-beta.1/zhentec_eeg2set-0.2.3b1-py3-none-any.whl"
+          eeg2set convert "recording.csv" --nt1 on --keep-eog --suffix _eog --no-overwrite
+          ```
+
+          ### Optional horizontal EOG for NT1 recordings
+
+          Use `--keep-eog` or Python's `CsvSetConfig(keep_eog=True)` to retain HEOL and HEOR as two EOG channels in the exported SET. The default remains 30 scalp EEG channels. Generic CSV and BDF conversions are unchanged. Skip the legacy MATLAB cleanup tool for these new files.
+
+          [中文说明](https://github.com/mate8585888/zhentec-eeg2set/blob/v0.2.3-beta.1/README.zh-CN.md) · [English documentation](https://github.com/mate8585888/zhentec-eeg2set/blob/v0.2.3-beta.1/README.md)
+
+          ### SHA-256
+
+          NOTES
+          (cd dist && sha256sum ZhenTec_EEG2SET_v0.2.3_beta1.zip zhentec_eeg2set-0.2.3b1-py3-none-any.whl zhentec_eeg2set-0.2.3b1.tar.gz | sed 's/^/    /') >> notes.md
+          gh release create v0.2.3-beta.1 dist/ZhenTec_EEG2SET_v0.2.3_beta1.zip dist/zhentec_eeg2set-0.2.3b1-py3-none-any.whl dist/zhentec_eeg2set-0.2.3b1.tar.gz --target "$TARGET" --prerelease --title 'ZhenTec EEG2SET v0.2.3-beta.1 · Optional NT1 EOG channels' --notes-file notes.md
