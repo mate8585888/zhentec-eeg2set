@@ -51,6 +51,7 @@ class CsvSetConfig:
     sentinel_mode: str = "keep"  # keep | nan | zero
     include_data1: bool = False
     zhentec_nt1: str = "auto"  # auto | on | off：自动识别并套用 30 通道 NT1 导联
+    keep_eog: bool = False  # 仅 NT1：保留 HEOL、HEOR
 
 
 # Cap32 .ced spherical angles in degrees, in CSV order (28 Oz, 29 O1, 30 O2).
@@ -150,7 +151,8 @@ def build_raw_from_csv(
 
     Data2 约定: 最后一列是 trigger(事件)，其余列是 EEG 通道。
     zhentec_nt1 = auto 时自动识别 34 列 + 末列全零的 NT1 结构，
-    直接输出 30 个头皮 EEG 通道（Fp1~O2），丢弃 HEOL/HEOR/计数器/全零列。
+    输出 30 个头皮 EEG 通道（Fp1~O2），keep_eog 可附加 HEOL/HEOR。
+    NT1 的计数器和预留列始终丢弃。
     """
     config = config or CsvSetConfig()
     csv_path = Path(csv_path)
@@ -176,14 +178,15 @@ def build_raw_from_csv(
         raise ValueError("zhentec_nt1 必须是 auto、on 或 off")
 
     if nt1_on:
-        # 30 个头皮 EEG（Fp1~O2）；丢弃 HEOL/HEOR/计数器/全零列
-        eeg = data[:, :32]
-        eeg = _replace_sentinel(eeg, config.sentinel, config.sentinel_mode)
-        eeg = eeg * config.scale
-        eeg = eeg[:, :30]
-        channel_arrays = [eeg.T]
         ch_names = list(_NT1_ANGLES)
-        ch_types = ["eeg"] * 30
+        ch_types = ["eeg"] * len(ch_names)
+        if config.keep_eog:
+            ch_names.extend(["HEOL", "HEOR"])
+            ch_types.extend(["eog", "eog"])
+        signals = _replace_sentinel(
+            data[:, :32], config.sentinel, config.sentinel_mode
+        )
+        channel_arrays = [(signals[:, :len(ch_names)] * config.scale).T]
         stim = np.array([])
     else:
         eeg = data[:, :-1]
@@ -217,6 +220,34 @@ def build_raw_from_csv(
     return raw
 
 
+def _export_nt1_with_eog(raw, out_path: Path, overwrite: bool) -> None:
+    """Export a continuous NT1 recording with explicit EEGLAB channel types."""
+    from eeglabio.raw import export_set
+
+    if not overwrite and out_path.exists():
+        raise FileExistsError(str(out_path))
+    if len(raw.annotations):
+        raise ValueError("NT1 眼电导出不支持带事件的记录")
+
+    # Only scalp channels have Cap32 locations. Convert the export object's
+    # unit sphere from MNE (right, forward, up) to EEGLAB (forward, left, up).
+    positions = raw.get_montage().get_positions()["ch_pos"]
+    xyz = np.full((len(raw.ch_names), 3), np.nan)
+    for i, name in enumerate(_NT1_ANGLES):
+        x, y, z = positions[name]
+        xyz[i] = (y, -x, z)
+
+    # MNE 1.12 Raw.export omits ch_types. eeglabio converts volts to µV.
+    export_set(
+        str(out_path),
+        data=raw.get_data(),
+        sfreq=raw.info["sfreq"],
+        ch_names=raw.ch_names,
+        ch_locs=xyz,
+        ch_types=[kind.upper() for kind in raw.get_channel_types()],
+    )
+
+
 def convert_csv(
     csv_path,
     out_path=None,
@@ -233,18 +264,24 @@ def convert_csv(
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     raw = build_raw_from_csv(csv_path, config)
+    types = raw.get_channel_types()
+    n_eog = types.count("eog")
+    eog_summary = f" + {n_eog} EOG" if n_eog else ""
     print(
         f"     通道数: {len(raw.ch_names)} "
-        f"({sum(t == 'eeg' for t in raw.get_channel_types())} EEG"
-        f" + {sum(t == 'stim' for t in raw.get_channel_types())} trigger"
-        f" + {sum(t == 'misc' for t in raw.get_channel_types())} state/misc), "
+        f"({types.count('eeg')} EEG{eog_summary}"
+        f" + {types.count('stim')} trigger"
+        f" + {types.count('misc')} state/misc), "
         f"采样率: {raw.info['sfreq']:g} Hz, 时长: {raw.n_times / raw.info['sfreq']:.1f} s"
     )
     if raw.ch_names[:30] == list(_NT1_ANGLES):
         # The exporter converts axes but preserves scale. Write the Cap32 unit
         # sphere on this private export object only, never in the returned Raw.
         raw.set_montage(_nt1_montage(radius=1.0))
-    raw.export(str(out_path), fmt="eeglab", overwrite=overwrite, verbose=False)
+    if n_eog:
+        _export_nt1_with_eog(raw, out_path, overwrite)
+    else:
+        raw.export(str(out_path), fmt="eeglab", overwrite=overwrite, verbose=False)
     return out_path
 
 

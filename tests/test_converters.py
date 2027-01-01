@@ -251,3 +251,137 @@ def test_find_csv_files_keeps_unpaired_data1(tmp_path):
     data1.touch()
 
     assert find_csv_files(tmp_path) == [data1]
+
+
+# -------------------------------------------------------------- optional NT1 EOG
+
+
+def test_keep_eog_defaults_to_false_for_existing_config_calls():
+    assert CsvSetConfig().keep_eog is False
+    assert CsvSetConfig(500, 1e-6, 375000, "keep", False, "on").keep_eog is False
+
+
+@pytest.mark.parametrize("mode", ["auto", "on"])
+@pytest.mark.parametrize("include_state", [False, True])
+def test_nt1_keep_eog_roundtrip(tmp_path, mode, include_state):
+    import mne
+    from scipy.io import loadmat
+
+    data = _make_nt1_data(n=12)
+    data[:, 30] = np.arange(12) + 11
+    data[:, 31] = -2 * np.arange(12) - 23
+    path = _write_csv(tmp_path, data, "rec Data2.csv")
+    state = np.array([[2, 0], [375000, 0], [7, 0]])
+    if include_state:
+        _write_csv(tmp_path, state, "rec Data1.csv")
+
+    opts = dict(zhentec_nt1=mode, include_data1=include_state)
+    base = CsvSetConfig(**opts, keep_eog=False)
+    keep = CsvSetConfig(**opts, keep_eog=True)
+    before = build_raw_from_csv(path, base)
+    raw = build_raw_from_csv(path, keep)
+    states = ["STATE001", "STATE002"] if include_state else []
+    names = before.ch_names[:30] + ["HEOL", "HEOR"] + states
+    types = ["eeg"] * 30 + ["eog"] * 2 + ["misc"] * len(states)
+    expected = np.loadtxt(path, delimiter=",")[:, :32].T
+    assert before.ch_names[30:] == states
+    assert raw.ch_names == names
+    assert raw.get_channel_types() == types
+    assert len(raw.annotations) == 0
+    np.testing.assert_array_equal(raw.get_data()[:30], before.get_data()[:30])
+    np.testing.assert_array_equal(raw.get_data()[:32], expected * 1e-6)
+    if include_state:
+        np.testing.assert_array_equal(raw.get_data()[32:], state.repeat(4, axis=0).T)
+
+    baseline = loadmat(convert_csv(path, config=base), simplify_cells=True)
+    out = tmp_path / "with_eog.set"
+    assert convert_csv(path, out_path=out, config=keep) == out
+    eeg = loadmat(out, simplify_cells=True)
+    assert eeg["nbchan"] == len(names) == len(eeg["chanlocs"])
+    assert eeg["pnts"] == 12 and eeg["trials"] == 1 and eeg["srate"] == 500
+    assert np.size(eeg.get("event", [])) == 0
+    locs = eeg["chanlocs"]
+    assert [loc["labels"] for loc in locs] == names
+    assert [loc["type"].strip().lower() for loc in locs] == types
+    assert eeg["data"].shape == (len(names), 12)
+    np.testing.assert_array_equal(eeg["data"][:32], expected.astype("float32"))
+    np.testing.assert_array_equal(eeg["data"][:30], baseline["data"][:30])
+    np.testing.assert_array_equal(eeg["data"][32:], baseline["data"][30:])
+    for loc, old in zip(locs[:30], baseline["chanlocs"][:30]):
+        np.testing.assert_allclose([loc[k] for k in "XYZ"], [old[k] for k in "XYZ"],
+                                   rtol=0, atol=1e-12)
+    for loc in locs[30:]:
+        assert all(np.size(loc[k]) == 0 or np.isnan(loc[k]) for k in "XYZ")
+
+    # Do not override eog on read: the SET itself must preserve channel types.
+    loaded = mne.io.read_raw_eeglab(str(out), preload=True)
+    assert loaded.ch_names == names
+    assert loaded.get_channel_types() == types
+    assert loaded.info["sfreq"] == 500 and loaded.n_times == 12
+    assert len(loaded.annotations) == 0
+    np.testing.assert_allclose(loaded.get_data(), raw.get_data(), rtol=1e-6, atol=1e-12)
+    scalp = before.get_montage().get_positions()["ch_pos"]
+    for inst in (raw, loaded):
+        pos = inst.get_montage().get_positions()["ch_pos"]
+        assert list(pos) == names[:30]
+        np.testing.assert_allclose(list(pos.values()), list(scalp.values()),
+                                   rtol=0, atol=1e-12)
+    with pytest.raises(FileExistsError):
+        convert_csv(path, out_path=out, config=keep, overwrite=False)
+
+
+@pytest.mark.parametrize("mode", ["keep", "nan", "zero"])
+@pytest.mark.parametrize("sentinel", [375000, 12345])
+def test_keep_eog_sentinel_and_scale(tmp_path, mode, sentinel):
+    from scipy.io import loadmat
+
+    data = _make_nt1_data(n=12)
+    for i, col in enumerate((0, 30, 31)):
+        data[i:i + 3, col] = [sentinel, -sentinel, sentinel - 1]
+    path = _write_csv(tmp_path, data)
+    cfg = CsvSetConfig(keep_eog=True, sentinel=sentinel, sentinel_mode=mode,
+                       scale=2e-6, sfreq=256)
+    expected = np.loadtxt(path, delimiter=",")[:, :32].T
+    expected[expected == sentinel] = {"keep": sentinel, "nan": np.nan, "zero": 0}[mode]
+    raw = build_raw_from_csv(path, cfg)
+    assert raw.info["sfreq"] == 256
+    np.testing.assert_array_equal(raw.get_data(), expected * 2e-6)
+    eeg = loadmat(convert_csv(path, config=cfg), simplify_cells=True)
+    assert eeg["srate"] == 256
+    np.testing.assert_array_equal(eeg["data"], (expected * 2).astype("float32"))
+
+
+@pytest.mark.parametrize("mode,cols", [("auto", 34), ("on", 34), ("on", 9), ("invalid", 34)])
+def test_keep_eog_preserves_nt1_validation(tmp_path, mode, cols):
+    data = _make_nt1_data(n=10)[:, :cols]
+    data[-1, -1] = 1
+    path = _write_csv(tmp_path, data)
+    cfg = CsvSetConfig(keep_eog=True, zhentec_nt1=mode)
+    with pytest.raises(ValueError, match="--nt1 off" if mode == "auto" else None):
+        convert_csv(path, config=cfg)
+    assert not list(tmp_path.glob("*.set"))
+
+
+def test_keep_eog_missing_data1(tmp_path):
+    path = _write_csv(tmp_path, _make_nt1_data(n=10), "rec Data2.csv")
+    with pytest.raises(FileNotFoundError, match="Data1"):
+        build_raw_from_csv(path, CsvSetConfig(keep_eog=True, include_data1=True))
+
+
+@pytest.mark.parametrize("mode,cols", [("auto", 9), ("off", 34)])
+def test_keep_eog_ignored_for_generic_csv(tmp_path, mode, cols):
+    from scipy.io import loadmat
+
+    data = _make_nt1_data(n=10)[:, :cols]
+    data[:, -1] = [0, 0, 5, 5, 0, 0, 3, 0, 0, 0]
+    path = _write_csv(tmp_path, data)
+    cfg = CsvSetConfig(zhentec_nt1=mode, keep_eog=True)
+    raw = build_raw_from_csv(path, cfg)
+    assert raw.get_channel_types() == ["eeg"] * (cols - 1) + ["stim"]
+    assert raw.ch_names[-1] == "STI 014"
+    assert raw.get_montage() is None
+    assert list(raw.annotations.description) == ["trigger/5", "trigger/3"]
+    np.testing.assert_allclose(raw.annotations.onset, [2 / 500, 6 / 500])
+    eeg = loadmat(convert_csv(path, config=cfg), simplify_cells=True)
+    assert [ch["labels"] for ch in eeg["chanlocs"]] == raw.ch_names
+    assert [ev["type"] for ev in eeg["event"]] == ["trigger/5", "trigger/3"]

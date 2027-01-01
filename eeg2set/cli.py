@@ -41,6 +41,7 @@ def cmd_convert(args: argparse.Namespace) -> int:
         sentinel_mode=args.sentinel_mode,
         include_data1=args.include_data1,
         zhentec_nt1=args.nt1,
+        keep_eog=args.keep_eog,
     )
     overwrite = not args.no_overwrite
 
@@ -109,10 +110,15 @@ def add_convert_opts(p: argparse.ArgumentParser) -> None:
         "--nt1",
         choices=["auto", "on", "off"],
         default="auto",
-        help="臻泰 NT1 导联：auto 自动识别并输出带 Cap32 模板坐标的 30 导 EEG，on 强制，off 关闭（默认 auto）",
+        help="臻泰 NT1 导联：auto 自动识别，on 强制校验，off 关闭（默认 auto）。默认输出 30 导头皮 EEG",
     )
     p.add_argument(
-        "--scale", type=float, default=1e-6, help="CSV EEG 数值缩放系数，默认 1e-6"
+        "--keep-eog",
+        action="store_true",
+        help="仅对通过 NT1 校验的 CSV 保留第 31、32 列 HEOL、HEOR 为 EOG（默认丢弃）",
+    )
+    p.add_argument(
+        "--scale", type=float, default=1e-6, help="CSV EEG/EOG 数值缩放系数，默认 1e-6"
     )
     p.add_argument(
         "--sentinel", type=float, default=375000.0, help="CSV 无效/饱和值，默认 375000"

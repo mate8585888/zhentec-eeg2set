@@ -24,7 +24,7 @@ A small command-line utility focused on converting supported **ZhenTecBCI header
 Raw exports are easy to misinterpret when column roles, units, or event channels are implicit. eeg2set keeps the conversion deliberately narrow and visible:
 
 - Converts supported ZhenTecBCI CSV files without requiring MATLAB.
-- Recognizes the confirmed ZhenTec NT1 34-column layout and writes 30 named scalp EEG channels with Cap32 template coordinates.
+- Writes 30 named scalp EEG channels with Cap32 coordinates for confirmed NT1 CSVs. Use `--keep-eog` to also retain HEOL and HEOR.
 - Refuses an ambiguous 34-column CSV instead of silently applying the wrong NT1 mapping.
 - Keeps CSV values of `375000` by default, with explicit options to replace them with `NaN` or zero.
 - Extracts state changes from a generic CSV trigger column.
@@ -73,7 +73,7 @@ The template uses the spherical angles of the first 30 electrodes in `ZhenTec-10
 
 | Input | Interpretation | Output behavior |
 |---|---|---|
-| Confirmed NT1 CSV | 34 columns; column 34 is entirely zero | Columns 1–30 become named scalp EEG; columns 31–34 are dropped |
+| Confirmed NT1 CSV | 34 columns; column 34 is entirely zero | 30 scalp EEG by default, plus 2 EOG with `--keep-eog`. Columns 33–34 are always dropped. |
 | Generic CSV | All columns except the last are EEG; the last is a trigger channel | Generic `EEG001 ...` names plus `STI 014` |
 | `.bdf` / `.BDF` (additional) | Read by MNE-Python's BDF reader | Channels and annotations are exported to SET |
 
@@ -88,7 +88,7 @@ The NT1 mapping implemented here is intentionally specific:
 | Columns | Meaning in the confirmed layout | Conversion |
 |---|---|---|
 | 1–30 | Scalp EEG | Kept and named `Fp1 ... O2` |
-| 31–32 | `HEOL`, `HEOR` | Dropped |
+| 31–32 | `HEOL`, `HEOR` | Dropped by default. Retained as two separate EOG channels with `--keep-eog`. |
 | 33 | Per-sample counter in the confirmed export | Dropped |
 | 34 | Reserved all-zero column | Validated, then dropped |
 
@@ -102,6 +102,20 @@ T3 T4 CPz CP3 CP4 TP7 TP8 Pz P3 P4 T5 T6 Oz O1 O2
 **Cap32 label correction in 0.2.1b1.** The manufacturer's `csv2mat` functions preserve column order. Both `ZhenTec-10-20-Cap32.ced` and `.locs` assign **28 → Oz, 29 → O1, 30 → O2** (one-based). The Python converter and MATLAB helper now use these labels without swapping signal rows. Check the recording's cap configuration separately. A zero last column alone cannot identify the electrode order.
 
 **Earlier exports.** The 0.2.0 and 0.2.0b1 NT1 mappings reversed the labels for columns 28 and 29. Upgrading leaves existing SET files unchanged. For affected recordings, reconvert the original CSV with a distinct suffix such as `--suffix _cap32` and review any analyses that used the old labels or electrode positions. The MATLAB helper does not repair 30-channel SET files.
+
+### Keep horizontal EOG (optional)
+
+The original 0.2.2b1 release does not include this option. Install the current source with `python -m pip install .` from the repository root. To keep a separate output alongside your existing conversion, run
+
+```bash
+eeg2set convert "recording ZhenTecBCI Data2.csv" --nt1 on --keep-eog --suffix _eog --no-overwrite
+```
+
+In Python, use `CsvSetConfig(keep_eog=True)`. The flag applies only to CSVs that pass NT1 validation in `auto` or `on` mode. Generic CSV, `--nt1 off` and BDF conversions are unchanged.
+
+HEOL and HEOR follow the 30 scalp channels and use the same scale and sentinel handling as EEG. Any `--include-data1` state channels come last. Only the 30 scalp channels receive Cap32 positions. MNE may warn that it skipped positions for EOG or state channels when reading the SET.
+
+**Skip legacy MATLAB cleanup for these files.** With two Data1 states, the output has 34 channels. If the last state is all zero, the legacy tool can mistake it for an old recording and delete both EOG and state channels.
 
 ### NT1 validation modes
 
@@ -155,7 +169,7 @@ Run `eeg2set convert --help` for the complete option list.
 
 ## Optional legacy SET cleanup
 
-The Python converter already produces the confirmed 30-channel NT1 result. The MATLAB helper is only for previously converted 34-channel files or supported legacy 33-channel SET files ending in `HEOL`, `HEOR`, `Trig`.
+The Python converter needs no cleanup. The MATLAB helper is only for legacy 34-channel recordings or supported legacy 33-channel SET files ending in `HEOL`, `HEOR`, `Trig`.
 
 It requires MATLAB and EEGLAB and **overwrites matching `*_convert.set` files in place**. Back up the files first.
 
