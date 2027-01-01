@@ -41,12 +41,12 @@ flowchart LR
 
 ## 快速开始
 
-### 1. 安装 0.2.2b1 版
+### 1. 安装 0.2.3b1 版
 
 使用 Python 3.10 或更高版本。解压安装包，在包含 wheel 文件的目录打开终端。
 
 ```bash
-python -m pip install --upgrade "./zhentec_eeg2set-0.2.2b1-py3-none-any.whl"
+python -m pip install --upgrade "./zhentec_eeg2set-0.2.3b1-py3-none-any.whl"
 ```
 
 如果拿到的是源码包，请在含 `pyproject.toml` 的目录运行 `python -m pip install .`。
@@ -105,7 +105,7 @@ T3 T4 CPz CP3 CP4 TP7 TP8 Pz P3 P4 T5 T6 Oz O1 O2
 
 ### 可选保留水平眼电
 
-已发布的 0.2.2b1 安装包不含此选项。请在当前仓库源码根目录运行 `python -m pip install .` 安装。以下命令会另存一份带眼电的文件，并保护已有输出。
+从 0.2.3b1 起可使用 `--keep-eog`。以下命令会另存一份带眼电的文件，并保护已有输出。
 
 ```bash
 eeg2set convert "recording ZhenTecBCI Data2.csv" --nt1 on --keep-eog --suffix _eog --no-overwrite

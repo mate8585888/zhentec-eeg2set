@@ -8,6 +8,6 @@
 from .converters import convert_bdf, convert_csv, CsvSetConfig
 from . import events
 
-__version__ = "0.2.2b1"
+__version__ = "0.2.3b1"
 
 __all__ = ["convert_bdf", "convert_csv", "CsvSetConfig", "events"]

@@ -41,12 +41,12 @@ flowchart LR
 
 ## Quick start
 
-### 1. Install version 0.2.2b1
+### 1. Install version 0.2.3b1
 
 Use Python 3.10 or newer. Open a terminal in the extracted folder containing the wheel.
 
 ```bash
-python -m pip install --upgrade "./zhentec_eeg2set-0.2.2b1-py3-none-any.whl"
+python -m pip install --upgrade "./zhentec_eeg2set-0.2.3b1-py3-none-any.whl"
 ```
 
 If you have the source distribution, run `python -m pip install .` in the folder containing `pyproject.toml` instead.
@@ -105,7 +105,7 @@ T3 T4 CPz CP3 CP4 TP7 TP8 Pz P3 P4 T5 T6 Oz O1 O2
 
 ### Keep horizontal EOG (optional)
 
-The original 0.2.2b1 release does not include this option. Install the current source with `python -m pip install .` from the repository root. To keep a separate output alongside your existing conversion, run
+Available since 0.2.3b1. Run the following command to save a separate copy with EOG and protect existing output files.
 
 ```bash
 eeg2set convert "recording ZhenTecBCI Data2.csv" --nt1 on --keep-eog --suffix _eog --no-overwrite
